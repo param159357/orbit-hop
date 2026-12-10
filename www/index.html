@@ -36,6 +36,9 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #23a883}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 button.ad{background:var(--sun);box-shadow:0 5px 0 #c27d1a}
 button.ghost{background:transparent;color:var(--ink);box-shadow:none;border:2px solid rgba(255,255,255,.35);min-height:44px;font-size:16px}
+[hidden]{display:none!important}
+.links{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin-top:8px}
+.links a,button.link{color:var(--ink);opacity:.7;font-size:14px;text-decoration:underline;background:none;box-shadow:none;border:0;min-width:0;min-height:44px;padding:0 4px;font-weight:500;display:inline-flex;align-items:center}
 .tag{font-size:13px;opacity:.6}
 .ring{width:84px;height:84px;border-radius:50%;border:6px solid rgba(255,255,255,.15);border-top-color:var(--sun);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -55,7 +58,17 @@ button.ghost{background:transparent;color:var(--ink);box-shadow:none;border:2px 
     <h1>Orbit <span>Hop</span></h1>
     <p>Your comet circles a spinning planet. Tap to launch it at the next one. Miss, and you drift into space.</p>
     <button id="play">Tap to play</button>
-    <p class="tag">Aim through a planet's centre for a Perfect bonus.</p>
+    <p class="tag">Aim through a planet's centre for a Perfect bonus. Beat the ring timer on every planet.</p>
+    <div class="links">
+      <a id="privLink" href="#" target="_blank" rel="noopener">Privacy policy</a>
+      <button class="link" id="privOpts" hidden>Privacy settings</button>
+      <button class="link" id="restore" hidden>Restore Plus</button>
+    </div>
+  </div>
+
+  <div class="panel" id="pause">
+    <h2>Paused</h2>
+    <button id="resume">Resume</button>
   </div>
 
   <div class="panel" id="over">
@@ -77,12 +90,12 @@ button.ghost{background:transparent;color:var(--ink);box-shadow:none;border:2px 
     <h2>Orbit Hop Plus</h2>
     <p>No ads, ever, plus free continues. Billed through Google Play.</p>
     <div class="plans">
-      <div class="plan"><b>Monthly</b> · price set in Play Console</div>
-      <div class="plan"><b>Yearly</b> · best value</div>
+      <div class="plan"><b>No ads</b> · no ad breaks, no ad videos</div>
+      <div class="plan"><b>Free continues</b> · keep your run going</div>
     </div>
-    <button id="subOk">Try it (preview only)</button>
+    <button id="subOk">Subscribe</button>
     <button class="ghost" id="subBack">Back</button>
-    <p class="tag">In this web preview nothing is charged. The Android app charges through Google Play.</p>
+    <p class="tag" id="subNote">Google Play shows the price before you pay. Cancel anytime in Google Play &gt; Subscriptions.</p>
   </div>
 </div>
 
@@ -95,7 +108,9 @@ const W=400;let H=700,scale=1,dpr=1;
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('oh_'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('oh_'+k,JSON.stringify(v))}catch(e){}}};
 let best=store.get('best',0),plus=Monetize.hasPlus();
 Monetize.onFakeAd((t,x,done)=>showAd(t,x,done));
-Monetize.init().then(()=>{plus=Monetize.hasPlus()});
+const PRIVACY_URL='https://claude.ai/artifact/GHUe4DmwwtMtFBrxF1mtwy'; // replace with your public privacy policy URL
+$('privLink').href=PRIVACY_URL;
+Monetize.init().then(()=>{plus=Monetize.hasPlus();$('privOpts').hidden=!Monetize.privacyOptionsNeeded();$('restore').hidden=!(Monetize.isNative&&Monetize.canSubscribe())});
 $('best').textContent=best;
 const COLORS=[['#ffb84d','#c2581a'],['#5ef2c2','#16806a'],['#ff5c8a','#9b1f4a'],['#7cc4ff','#2350a8'],['#f2e96b','#a08a1c'],['#c49bff','#5b3aa8']];
 
@@ -122,7 +137,7 @@ function buildBg(){
   b.globalCompositeOperation='source-over';
 }
 buildBg();
-let planets,ball,camY,score,state='menu',combo,usedContinue,particles,trail,lastPlanet,t0,shake;
+let paused=false,planets,ball,camY,score,state='menu',combo,usedContinue,particles,trail,lastPlanet,t0,shake;
 
 function makePlanet(y,prevX,level){
   const r=Math.max(22,46-level*0.6-Math.random()*10);
@@ -216,7 +231,7 @@ function die(){
   setTimeout(()=>{
     $('final').textContent=score;$('overBest').textContent=score>=best&&score>0?'New best!':'Best '+best;
     $('cont').style.display=usedContinue?'none':'';$('cont').textContent=plus?'Continue (Plus)':'Watch ad to continue';
-    $('noads').style.display=plus?'none':'';
+    $('noads').style.display=(plus||!Monetize.canSubscribe())?'none':'';
     Monetize.gameOver().then(()=>$('over').classList.add('on'));
   },650);
 }
@@ -282,21 +297,26 @@ function draw(){
   ctx.globalAlpha=1;
 }
 let last=performance.now();
-function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;if(!paused)update(dt);draw();requestAnimationFrame(loop)}
 reset();requestAnimationFrame(loop);
 
 function start(){Sfx.unlock();Sfx.music(true);$('start').classList.remove('on');$('over').classList.remove('on');reset();state='play'}
 $('play').onclick=e=>{e.stopPropagation();start()};
 $('again').onclick=e=>{e.stopPropagation();start()};
 $('cont').onclick=e=>{e.stopPropagation();$('over').classList.remove('on');Monetize.rewarded().then(ok=>{if(ok)revive();else{$('cont').style.display='none';$('over').classList.add('on')}})};
-$('noads').onclick=e=>{e.stopPropagation();$('over').classList.remove('on');$('subOk').disabled=!Monetize.canSubscribe();$('subOk').textContent=Monetize.canSubscribe()?(Monetize.isNative?'Subscribe':'Try it (preview only)'):'Coming soon';$('sub').classList.add('on')};
+$('noads').onclick=e=>{e.stopPropagation();$('over').classList.remove('on');$('subOk').disabled=!Monetize.canSubscribe();$('subOk').textContent=Monetize.isNative?'Subscribe':'Try it (web preview, free)';$('sub').classList.add('on')};
 $('subBack').onclick=e=>{e.stopPropagation();$('sub').classList.remove('on');$('over').classList.add('on')};
 $('subOk').onclick=e=>{e.stopPropagation();Monetize.buyPlus().then(ok=>{plus=ok;$('sub').classList.remove('on');$('over').classList.add('on');if(ok){$('noads').style.display='none';$('cont').textContent='Continue (Plus)'}})};
-stage.addEventListener('pointerdown',e=>{Sfx.unlock();if(e.target.closest('button,.panel.on'))return;launch()});
+stage.addEventListener('pointerdown',e=>{Sfx.unlock();if(paused||e.target.closest('button,a,.panel.on'))return;launch()});
 addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(state==='play')launch()}});
 function muteIcon(){const m=Sfx.isMuted();$('wave').style.display=m?'none':'';$('cross').style.display=m?'':'none'}
 muteIcon();$('mute').onclick=e=>{e.stopPropagation();Sfx.toggle();muteIcon()};
-document.addEventListener('visibilitychange',()=>{if(document.hidden)Sfx.music(false);else if(state==='play')Sfx.music(true)});
+function pause(){if(state!=='play'||paused)return;paused=true;Sfx.music(false);$('pause').classList.add('on')}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){Sfx.music(false);pause()}});
+addEventListener('blur',pause);
+$('resume').onclick=e=>{e.stopPropagation();paused=false;last=performance.now();$('pause').classList.remove('on');Sfx.unlock();Sfx.music(true)};
+$('privOpts').onclick=e=>{e.stopPropagation();Monetize.showPrivacyOptions()};
+$('restore').onclick=e=>{e.stopPropagation();Monetize.restore().then(ok=>{plus=ok;showCombo(ok?'Plus restored':'No Plus found')})};
 }
 </script>
 </body>
