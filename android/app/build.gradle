@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.orbithop.game"
+    namespace = "com.param159357.orbithop"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.orbithop.game"
+        applicationId "com.param159357.orbithop"
         minSdkVersion rootProject.ext.minSdkVersion
         // CI sets these: versionCode goes up by 1 on every build (Play needs a higher number each upload)
         versionCode((System.getenv("VERSION_CODE") ?: "1") as Integer)

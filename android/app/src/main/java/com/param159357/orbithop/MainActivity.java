@@ -1,4 +1,4 @@
-package com.orbithop.game;
+package com.param159357.orbithop;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
