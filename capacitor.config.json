@@ -1,0 +1,6 @@
+{
+  "appId": "com.orbithop.game",
+  "appName": "Orbit Hop",
+  "webDir": "www",
+  "android": { "backgroundColor": "#061624" }
+}

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Orbit Hop</title>
+<meta name="claude:search" content="Orbit Hop is a one-tap endless arcade game prototype. You tap to launch a glowing ball from one spinning planet to the next, climbing upward through space for a high score. Dark starfield with colourful shaded planets, a comet trail and particle bursts. Similar to one-tap hyper-casual mobile games.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful arcade, bright on deep night
+   IDEA: a pocket planetarium toy you tap
+   PICTURE: the live game, full height, planets + glowing ball
+   COLOUR and TYPE: deep space #061624, warm sun #ffb84d, mint #5ef2c2, pink accent #ff5c8a; Fredoka
+   LAYOUT: phone-shaped stage centred, HUD on top, panels over the stage */
+:root{color-scheme:dark;--bg:#030b14;--ink:#f3f7ff;--sun:#ffb84d;--mint:#5ef2c2;--pink:#ff5c8a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:relative;height:100%;max-width:480px;margin:0 auto;overflow:hidden;background:#061624;touch-action:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:max(14px,env(safe-area-inset-top)) 18px 0;pointer-events:none}
+.score{font-size:52px;font-weight:700;line-height:1;text-shadow:0 3px 0 rgba(0,0,0,.35)}
+.best{font-size:15px;opacity:.75;text-align:right;margin-top:6px}
+.combo{position:absolute;top:84px;left:0;right:0;text-align:center;font-weight:700;color:var(--sun);font-size:22px;opacity:0;transition:opacity .25s;pointer-events:none}
+.panel{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:rgba(3,11,20,.72);backdrop-filter:blur(3px)}
+.panel.on{display:flex}
+h1{font-size:52px;margin:0;line-height:1.05;letter-spacing:.5px}
+h1 span{color:var(--sun)}
+h2{font-size:32px;margin:0}
+p{margin:0;max-width:30ch;opacity:.85}
+.big{font-size:64px;font-weight:700;line-height:1}
+button{font:inherit;font-size:18px;font-weight:700;min-height:52px;min-width:240px;padding:12px 22px;border:0;border-radius:999px;cursor:pointer;color:#061624;background:var(--mint);box-shadow:0 5px 0 #23a883}
+button:disabled{opacity:.5}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #23a883}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.ad{background:var(--sun);box-shadow:0 5px 0 #c27d1a}
+button.ghost{background:transparent;color:var(--ink);box-shadow:none;border:2px solid rgba(255,255,255,.35);min-height:44px;font-size:16px}
+.tag{font-size:13px;opacity:.6}
+.ring{width:84px;height:84px;border-radius:50%;border:6px solid rgba(255,255,255,.15);border-top-color:var(--sun);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.plans{display:grid;gap:10px;width:100%;max-width:300px}
+.plan{border:2px solid rgba(255,255,255,.2);border-radius:16px;padding:12px;text-align:left}
+.plan b{color:var(--sun)}
+@media (prefers-reduced-motion:reduce){.ring{animation:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="hud"><div class="score" id="score">0</div><div class="best">Best<br><span id="best">0</span></div></div>
+  <div class="combo" id="combo">Perfect!</div>
+
+  <div class="panel on" id="start">
+    <h1>Orbit <span>Hop</span></h1>
+    <p>Your comet circles a spinning planet. Tap to launch it at the next one. Miss, and you drift into space.</p>
+    <button id="play">Tap to play</button>
+    <p class="tag">Aim through a planet's centre for a Perfect bonus.</p>
+  </div>
+
+  <div class="panel" id="over">
+    <h2>Lost in space</h2>
+    <div class="big" id="final">0</div>
+    <p id="overBest">Best 0</p>
+    <button class="ad" id="cont">Watch ad to continue</button>
+    <button id="again">Play again</button>
+    <button class="ghost" id="noads">Remove ads</button>
+  </div>
+
+  <div class="panel" id="adp">
+    <div class="ring"></div>
+    <h2 id="adTitle">Ad playing</h2>
+    <p id="adText">Test ad. In the Android app a real AdMob ad shows here.</p>
+  </div>
+
+  <div class="panel" id="sub">
+    <h2>Orbit Hop Plus</h2>
+    <p>No ads, ever, plus free continues. Billed through Google Play.</p>
+    <div class="plans">
+      <div class="plan"><b>Monthly</b> · price set in Play Console</div>
+      <div class="plan"><b>Yearly</b> · best value</div>
+    </div>
+    <button id="subOk">Try it (preview only)</button>
+    <button class="ghost" id="subBack">Back</button>
+    <p class="tag">In this web preview nothing is charged. The Android app charges through Google Play.</p>
+  </div>
+</div>
+
+<script src="monetize.js"></script>
+<script>
+{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),stage=document.getElementById('stage');
+const $=id=>document.getElementById(id);
+const W=400;let H=700,scale=1,dpr=1;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('oh_'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('oh_'+k,JSON.stringify(v))}catch(e){}}};
+let best=store.get('best',0),plus=Monetize.hasPlus();
+Monetize.onFakeAd((t,x,done)=>showAd(t,x,done));
+Monetize.init().then(()=>{plus=Monetize.hasPlus()});
+$('best').textContent=best;
+const COLORS=[['#ffb84d','#c2581a'],['#5ef2c2','#16806a'],['#ff5c8a','#9b1f4a'],['#7cc4ff','#2350a8'],['#f2e96b','#a08a1c'],['#c49bff','#5b3aa8']];
+
+function resize(){const r=stage.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);cv.width=r.width*dpr;cv.height=r.height*dpr;scale=r.width/W;H=r.height/scale}
+new ResizeObserver(resize).observe(stage);resize();
+
+const stars=Array.from({length:120},()=>({x:Math.random()*W,y:Math.random()*2000,z:Math.random()*0.8+0.2}));
+let planets,ball,camY,score,state='menu',combo,usedContinue,particles,trail,lastPlanet,t0,shake;
+
+function makePlanet(y,prevX,level){
+  const r=Math.max(22,46-level*0.6-Math.random()*10);
+  let x;do{x=r+24+Math.random()*(W-2*r-48)}while(prevX!=null&&Math.abs(x-prevX)<70);
+  const sp=(1.6+Math.min(level,40)*0.06+Math.random()*0.8)*(Math.random()<.5?-1:1);
+  const mv=level>12&&Math.random()<Math.min(.6,(level-12)*.04);
+  return{x,bx:x,y,r,spin:sp,c:COLORS[(Math.random()*COLORS.length)|0],ring:Math.random()<.35,visited:false,mv,mvA:Math.random()*6,mvS:0.8+Math.random(),mvR:mv?Math.min(90,W/2-r-24):0};
+}
+function reset(){
+  planets=[];let y=0,x=W/2;const p0=makePlanet(y,null,0);p0.x=p0.bx=W/2;p0.r=44;p0.spin=1.8;p0.visited=true;p0.mv=false;planets.push(p0);
+  for(let i=1;i<6;i++){y-=190+Math.random()*60;const p=makePlanet(y,planets[i-1].x,0);planets.push(p)}
+  ball={on:p0,a:-Math.PI/2,x:0,y:0,vx:0,vy:0,r:9};lastPlanet=p0;
+  camY=p0.y-H*0.7;score=0;combo=0;usedContinue=false;particles=[];trail=[];shake=0;
+  $('score').textContent=0;
+}
+function spawnMore(){
+  const top=planets[planets.length-1];
+  while(planets.length<7||planets[planets.length-1].y>camY-H){
+    const prev=planets[planets.length-1];
+    planets.push(makePlanet(prev.y-(180+Math.random()*80+Math.min(score,30)*1.5),prev.x,score));
+  }
+  planets=planets.filter(p=>p.y<camY+H+200||p===ball.on);
+}
+let actx;
+function beep(f,d,type){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+function burst(x,y,col,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=60+Math.random()*220;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.6+Math.random()*.4,c:col})}}
+
+function launch(){
+  if(state!=='play'||!ball.on)return;
+  const sp=640+Math.min(score,40)*4;
+  ball.vx=Math.cos(ball.a)*sp;ball.vy=Math.sin(ball.a)*sp;lastPlanet=ball.on;ball.on=null;beep(520,.12,'triangle');
+}
+function land(p){
+  const ang=Math.atan2(ball.y-p.y,ball.x-p.x);
+  const v=Math.hypot(ball.vx,ball.vy),toC=Math.atan2(p.y-ball.y,p.x-ball.x),mv=Math.atan2(ball.vy,ball.vx);
+  let off=Math.abs(((toC-mv+Math.PI*3)%(Math.PI*2))-Math.PI);
+  ball.on=p;ball.a=ang;ball.vx=ball.vy=0;
+  if(!p.visited){
+    p.visited=true;let gain=1;
+    if(off<0.13){combo++;gain+=combo;showCombo(combo>1?'Perfect x'+combo:'Perfect!');beep(880+combo*60,.18);burst(ball.x,ball.y,'#ffb84d',26);shake=6}
+    else{combo=0;beep(660,.1);burst(ball.x,ball.y,p.c[0],14)}
+    const skipped=planets.filter(q=>!q.visited&&q.y>p.y).length;
+    if(skipped){gain+=skipped*2;showCombo('Skip +'+skipped*2);skipped&&planets.forEach(q=>{if(q.y>p.y)q.visited=true})}
+    score+=gain;$('score').textContent=score;
+  }
+}
+let comboT;function showCombo(t){const e=$('combo');e.textContent=t;e.style.opacity=1;clearTimeout(comboT);comboT=setTimeout(()=>e.style.opacity=0,700)}
+
+function die(){
+  state='over';beep(180,.4,'sawtooth');burst(ball.x,ball.y,'#ff5c8a',30);
+  if(score>best){best=score;store.set('best',best);$('best').textContent=best}
+  setTimeout(()=>{
+    $('final').textContent=score;$('overBest').textContent=score>=best&&score>0?'New best!':'Best '+best;
+    $('cont').style.display=usedContinue?'none':'';$('cont').textContent=plus?'Continue (Plus)':'Watch ad to continue';
+    $('noads').style.display=plus?'none':'';
+    Monetize.gameOver().then(()=>$('over').classList.add('on'));
+  },650);
+}
+function showAd(title,text,done){$('adTitle').textContent=title;$('adText').textContent=text;$('adp').classList.add('on');setTimeout(()=>{$('adp').classList.remove('on');done()},2200)}
+function revive(){
+  usedContinue=true;const p=lastPlanet;ball.on=p;ball.a=-Math.PI/2;ball.vx=ball.vy=0;trail=[];
+  $('over').classList.remove('on');state='play';
+}
+
+function update(dt){
+  const t=performance.now()/1000;
+  for(const p of planets){if(p.mv)p.x=p.bx+Math.sin(t*p.mvS+p.mvA)*Math.min(p.mvR,Math.min(p.bx-p.r-14,W-p.bx-p.r-14))}
+  if(ball.on){
+    const p=ball.on;ball.a+=p.spin*dt;const d=p.r+ball.r+2;ball.x=p.x+Math.cos(ball.a)*d;ball.y=p.y+Math.sin(ball.a)*d;
+  }else if(state==='play'){
+    ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+    for(const p of planets){if(p!==lastPlanet&&Math.hypot(ball.x-p.x,ball.y-p.y)<p.r+ball.r+3){land(p);break}}
+    if(!ball.on&&(ball.x<-30||ball.x>W+30||ball.y<camY-40||ball.y>camY+H+40))die();
+  }
+  trail.push({x:ball.x,y:ball.y});if(trail.length>(ball.on?8:18))trail.shift();
+  const target=(ball.on?ball.on.y:Math.min(ball.y,lastPlanet.y))-H*0.68;
+  camY+=(target-camY)*Math.min(1,dt*3);
+  if(state!=='menu')spawnMore();
+  particles=particles.filter(q=>(q.life-=dt)>0);for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.96;q.vy*=.96}
+  shake*=.88;
+}
+function draw(){
+  ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#030b14');g.addColorStop(1,'#0b2a3f');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  for(const s of stars){const y=((s.y-camY*s.z*0.3)%2000+2000)%2000;if(y>H)continue;ctx.globalAlpha=s.z;ctx.fillStyle='#fff';ctx.fillRect(s.x,y,s.z*2,s.z*2)}
+  ctx.globalAlpha=1;
+  const sx=(Math.random()-.5)*shake,sy=(Math.random()-.5)*shake;
+  ctx.translate(sx,sy-camY);
+  for(const p of planets){
+    if(p.y<camY-80||p.y>camY+H+80)continue;
+    ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.arc(p.x+4,p.y+6,p.r,0,7);ctx.fill();
+    const pg=ctx.createRadialGradient(p.x-p.r*.4,p.y-p.r*.45,p.r*.1,p.x,p.y,p.r);pg.addColorStop(0,'#fff');pg.addColorStop(.18,p.c[0]);pg.addColorStop(1,p.c[1]);
+    ctx.fillStyle=pg;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();
+    const ang=performance.now()/1000*p.spin;ctx.save();ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.clip();ctx.fillStyle='rgba(0,0,0,.18)';
+    for(let i=0;i<3;i++){const a=ang+i*2.1;ctx.beginPath();ctx.arc(p.x+Math.cos(a)*p.r*.5,p.y+Math.sin(a)*p.r*.5,p.r*.18,0,7);ctx.fill()}ctx.restore();
+    if(p.ring){ctx.strokeStyle='rgba(255,255,255,.45)';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(p.x,p.y,p.r*1.6,p.r*.45,-.35,0,7);ctx.stroke()}
+    if(!p.visited&&state==='play'){ctx.strokeStyle='rgba(255,255,255,.12)';ctx.lineWidth=2;ctx.setLineDash([4,6]);ctx.beginPath();ctx.arc(p.x,p.y,p.r+ball.r+3,0,7);ctx.stroke();ctx.setLineDash([])}
+  }
+  if(ball.on&&state==='play'){ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=2;ctx.setLineDash([3,8]);ctx.beginPath();ctx.moveTo(ball.x,ball.y);ctx.lineTo(ball.x+Math.cos(ball.a)*120,ball.y+Math.sin(ball.a)*120);ctx.stroke();ctx.setLineDash([])}
+  for(let i=0;i<trail.length;i++){const q=trail[i],k=i/trail.length;ctx.fillStyle=`rgba(255,200,120,${k*.5})`;ctx.beginPath();ctx.arc(q.x,q.y,ball.r*k,0,7);ctx.fill()}
+  if(state!=='over'||ball.on){ctx.shadowColor='#ffd27a';ctx.shadowBlur=18;ctx.fillStyle='#fff6df';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,7);ctx.fill();ctx.shadowBlur=0}
+  for(const q of particles){ctx.globalAlpha=Math.min(1,q.life*1.6);ctx.fillStyle=q.c;ctx.fillRect(q.x-2,q.y-2,4,4)}
+  ctx.globalAlpha=1;
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+reset();requestAnimationFrame(loop);
+
+function start(){$('start').classList.remove('on');$('over').classList.remove('on');reset();state='play'}
+$('play').onclick=e=>{e.stopPropagation();start()};
+$('again').onclick=e=>{e.stopPropagation();start()};
+$('cont').onclick=e=>{e.stopPropagation();$('over').classList.remove('on');Monetize.rewarded().then(ok=>{if(ok)revive();else{$('cont').style.display='none';$('over').classList.add('on')}})};
+$('noads').onclick=e=>{e.stopPropagation();$('over').classList.remove('on');$('subOk').disabled=!Monetize.canSubscribe();$('subOk').textContent=Monetize.canSubscribe()?(Monetize.isNative?'Subscribe':'Try it (preview only)'):'Coming soon';$('sub').classList.add('on')};
+$('subBack').onclick=e=>{e.stopPropagation();$('sub').classList.remove('on');$('over').classList.add('on')};
+$('subOk').onclick=e=>{e.stopPropagation();Monetize.buyPlus().then(ok=>{plus=ok;$('sub').classList.remove('on');$('over').classList.add('on');if(ok){$('noads').style.display='none';$('cont').textContent='Continue (Plus)'}})};
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('button,.panel.on'))return;launch()});
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(state==='play')launch()}});
+}
+</script>
+</body>
+</html>
